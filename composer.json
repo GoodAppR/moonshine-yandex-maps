@@ -1,0 +1,39 @@
+{
+    "name": "goodappr/moonshine-yandex-maps",
+    "description": "Yandex Maps and Polygons fields for MoonShine 4.x - point markers and drawable polygons",
+    "keywords": ["moonshine", "laravel", "yandex", "maps", "polygons", "admin"],
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://github.com/GoodAppR/moonshine-yandex-maps",
+    "support": {
+        "issues": "https://github.com/GoodAppR/moonshine-yandex-maps/issues",
+        "source": "https://github.com/GoodAppR/moonshine-yandex-maps"
+    },
+    "authors": [
+        {
+            "name": "Yurii Bulavkin",
+            "email": "iubulavkin@yandex.ru"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "moonshine/moonshine": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "MoonShine\\YandexMaps\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "MoonShine\\YandexMaps\\Providers\\YandexMapsServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
