@@ -47,23 +47,6 @@
         }
     }
 
-    function getTargetForField($fieldName) {
-        switch ($fieldName) {
-            case 'name':
-            case 'title':
-                return 'balloonContentHeader';
-            case 'description':
-            case 'map_description':
-                return 'balloonContentBody';
-            case 'address':
-                return 'balloonContentFooter';
-            case 'phone':
-                return 'balloonPhone';
-            default:
-                return 'customData';
-        }
-    }
-
     $jsBalloonData = json_encode($balloonData);
     $jsPlacemarkProperties = json_encode(array_merge([
         'balloonContentHeader' => $balloonData['title'] ?? ($balloonData['name'] ?? 'Объект'),
@@ -85,83 +68,24 @@
     <input type="hidden" name="{{ $latitudeField }}" id="{{ $id }}-lat" value="{{ $currentLat ?? '' }}">
     <input type="hidden" name="{{ $longitudeField }}" id="{{ $id }}-lng" value="{{ $currentLng ?? '' }}">
 
-    {{-- 1. Карта --}}
-    <div class="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
-        @if($editable && $hasCoordinates)
-            <div id="{{ $id }}-control" class="flex items-center justify-between px-4 py-2 bg-blue-50 dark:bg-blue-900/20 border-b border-gray-200 dark:border-gray-700">
-                <span class="text-sm text-gray-700 dark:text-gray-300">Кликните на карте для изменения позиции</span>
-                <button type="button"
-                        onclick="YandexMapManager.clearCoordinates('{{ $id }}')"
-                        class="text-xs text-red-600 hover:text-red-700 dark:text-red-400 px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-900/20">
-                    Очистить метку
-                </button>
-            </div>
-        @endif
-        <div id="{{ $id }}" style="height: {{ $mapHeight }};" class="w-full bg-gray-100 dark:bg-gray-800">
-            <div class="flex items-center justify-center h-full">
-                <div class="text-center">
-                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-2"></div>
-                    <p class="text-sm text-gray-500">Загрузка карты...</p>
-                </div>
-            </div>
-        </div>
-        @if($hint)
-            <div class="px-4 py-2 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-200 dark:border-gray-700">
-                <p class="text-xs text-gray-500 dark:text-gray-400 text-center">{{ $hint }}</p>
-            </div>
-        @endif
-    </div>
+    @include('moonshine-yandex-maps::fields.yandex-map.map-canvas', [
+        'id' => $id,
+        'mapHeight' => $mapHeight,
+        'editable' => $editable,
+        'hasCoordinates' => $hasCoordinates,
+        'hint' => $hint,
+    ])
 
-    {{-- 2. Настройки — одна карточка (сворачиваемая) --}}
-    @if(count($customFields) + count($balloonFields) + count($optionFields) + count($propertyFields) > 0)
-        <details class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm group">
-            <summary class="flex items-center justify-between cursor-pointer list-none p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors rounded-xl select-none">
-                <h3 class="text-sm font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                    </svg>
-                    Настройки метки и балуна
-                </h3>
-                <svg class="w-5 h-5 text-gray-400 transition-transform group-open:rotate-180 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-            </summary>
-            <div class="px-4 pb-4 pt-0 border-t border-gray-200 dark:border-gray-700">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4">
-                @foreach($customFields as $field)
-                    @php $fn = $field->getColumn(); $on = str_replace('balloon_', '', $fn); $target = getTargetForField($on); @endphp
-                    <div class="field-container" data-field="{{ $fn }}" data-original-name="{{ $on }}" data-target="{{ $target }}">
-                        {!! $field->render() !!}
-                    </div>
-                @endforeach
-                @foreach($balloonFields as $field)
-                    @php $fn = $field->getColumn(); $target = getTargetForField($fn); @endphp
-                    <div class="field-container" data-field="{{ $fn }}" data-target="{{ $target }}">
-                        {!! $field->render() !!}
-                    </div>
-                @endforeach
-                @foreach($optionFields as $field)
-                    @php $fn = $field->getColumn(); $on = str_replace('placemark_', '', $fn); @endphp
-                    <div class="field-container" data-field="{{ $fn }}" data-original-name="{{ $on }}" data-type="placemarkOption">
-                        {!! $field->render() !!}
-                    </div>
-                @endforeach
-                @foreach($propertyFields as $field)
-                    @php $fn = $field->getColumn(); $on = str_replace('property_', '', $fn); @endphp
-                    <div class="field-container" data-field="{{ $fn }}" data-original-name="{{ $on }}">
-                        {!! $field->render() !!}
-                    </div>
-                @endforeach
-            </div>
-            @if($hasCoordinates)
-                <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex gap-4">
-                    <div><span class="text-xs text-gray-500">Широта:</span> <span id="{{ $id }}-lat-display" class="font-mono text-sm">{{ $currentLat ? number_format($currentLat, 6) : '—' }}</span></div>
-                    <div><span class="text-xs text-gray-500">Долгота:</span> <span id="{{ $id }}-lng-display" class="font-mono text-sm">{{ $currentLng ? number_format($currentLng, 6) : '—' }}</span></div>
-                </div>
-            @endif
-            </div>
-        </details>
-    @endif
+    @include('moonshine-yandex-maps::fields.yandex-map.settings-panel', [
+        'id' => $id,
+        'customFields' => $customFields,
+        'balloonFields' => $balloonFields,
+        'optionFields' => $optionFields,
+        'propertyFields' => $propertyFields,
+        'hasCoordinates' => $hasCoordinates,
+        'currentLat' => $currentLat,
+        'currentLng' => $currentLng,
+    ])
 
     <div id="{{ $id }}-error" class="mt-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-sm hidden"></div>
 </div>
@@ -293,45 +217,45 @@
             const data = mapData.balloonData;
             const props = mapData.placemarkProperties;
 
-            let balloonContent = '<div class="yandex-balloon" style="min-width: 250px; max-width: 350px; padding: 12px;">';
+            let balloonContent = '<div class="yandex-balloon balloon-theme" style="min-width: 250px; max-width: 350px; padding: 12px;">';
 
             // Заголовок
             if (props.balloonContentHeader) {
-                balloonContent += '<div class="balloon-header" style="font-weight: bold; margin-bottom: 8px; font-size: 16px; color: #1f2937;">' +
+                balloonContent += '<div class="balloon-header" style="font-weight: bold; margin-bottom: 8px; font-size: 16px;">' +
                     props.balloonContentHeader + '</div>';
             }
 
             // Адрес
             if (data.address) {
-                balloonContent += '<div class="balloon-address" style="margin-bottom: 8px; font-size: 14px; color: #374151;">' +
+                balloonContent += '<div class="balloon-address" style="margin-bottom: 8px; font-size: 14px;">' +
                     '<strong>Адрес:</strong> ' + data.address + '</div>';
             }
 
             // Телефон
             if (data.phone) {
-                balloonContent += '<div class="balloon-phone" style="margin-bottom: 8px; font-size: 14px; color: #374151;">' +
+                balloonContent += '<div class="balloon-phone" style="margin-bottom: 8px; font-size: 14px;">' +
                     '<strong>Телефон:</strong> ' + data.phone + '</div>';
             }
 
             // Email и сайт
             if (data.email) {
-                balloonContent += '<div class="balloon-email" style="margin-bottom: 8px; font-size: 14px; color: #374151;">' +
+                balloonContent += '<div class="balloon-email" style="margin-bottom: 8px; font-size: 14px;">' +
                     '<strong>Email:</strong> ' + data.email + '</div>';
             }
             if (data.website) {
-                balloonContent += '<div class="balloon-website" style="margin-bottom: 8px; font-size: 14px; color: #374151;">' +
-                    '<strong>Сайт:</strong> <a href="' + data.website + '" target="_blank" rel="noopener">' + data.website + '</a></div>';
+                balloonContent += '<div class="balloon-website" style="margin-bottom: 8px; font-size: 14px;">' +
+                    '<strong>Сайт:</strong> <a href="' + data.website + '" class="balloon-link" target="_blank" rel="noopener">' + data.website + '</a></div>';
             }
 
             // Описание (из customBalloonFields или balloonContentBody)
             const description = data.description || props.balloonContentBody;
             if (description) {
-                balloonContent += '<div class="balloon-body" style="margin-bottom: 12px; font-size: 14px; color: #4b5563; border-top: 1px solid #e5e7eb; padding-top: 8px;">' +
+                balloonContent += '<div class="balloon-body" style="margin-bottom: 12px; font-size: 14px; line-height: 1.4; border-top-width: 1px; padding-top: 8px;">' +
                     description + '</div>';
             }
 
             // Координаты
-            balloonContent += '<div class="balloon-coords" style="font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 8px; margin-top: 8px;">' +
+            balloonContent += '<div class="balloon-coords" style="font-size: 12px; border-top-width: 1px; padding-top: 8px; margin-top: 8px;">' +
                 '<strong>Координаты:</strong> ' + coords[0].toFixed(6) + ', ' + coords[1].toFixed(6) +
                 '</div></div>';
 
@@ -614,95 +538,4 @@
     });
 </script>
 
-<style>
-    .yandex-balloon {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        line-height: 1.5;
-    }
-
-    .balloon-header {
-        color: #1f2937;
-        font-size: 16px;
-        font-weight: 600;
-    }
-
-    .balloon-address, .balloon-phone {
-        color: #374151;
-        font-size: 14px;
-    }
-
-    .balloon-body {
-        color: #4b5563;
-        font-size: 14px;
-        line-height: 1.4;
-    }
-
-    .balloon-coords {
-        color: #6b7280;
-        font-size: 12px;
-    }
-
-    @media (prefers-color-scheme: dark) {
-        .yandex-balloon .balloon-header {
-            color: #f3f4f6;
-        }
-
-        .yandex-balloon .balloon-address,
-        .yandex-balloon .balloon-phone {
-            color: #d1d5db;
-        }
-
-        .yandex-balloon .balloon-body {
-            color: #9ca3af;
-        }
-
-        .yandex-balloon .balloon-coords {
-            color: #6b7280;
-        }
-    }
-
-    /* Улучшения для компактного отображения */
-    .yandex-map-field .form-group {
-        margin-bottom: 0.75rem;
-    }
-
-    .yandex-map-field .form-input,
-    .yandex-map-field .form-textarea,
-    .yandex-map-field .form-select {
-        padding: 0.375rem 0.75rem;
-        font-size: 0.875rem;
-    }
-
-    .yandex-map-field .form-label {
-        font-size: 0.75rem;
-        margin-bottom: 0.25rem;
-    }
-
-    /* Исправление перекрытия Color: квадрат не наезжает на текст */
-    .yandex-map-field .form-color {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-    }
-    .yandex-map-field .form-color .form-color-thumb {
-        position: static;
-        transform: none;
-        flex-shrink: 0;
-        width: 2rem;
-        height: 2rem;
-    }
-    .yandex-map-field .form-color .form-color-thumb input[type="color"] {
-        position: static;
-        width: 2rem;
-        height: 2rem;
-        padding: 2px;
-        border: 1px solid rgb(203 213 225);
-        border-radius: 0.25rem;
-        cursor: pointer;
-    }
-    .yandex-map-field .form-color input[type="text"] {
-        flex: 1;
-        min-width: 0;
-        padding-left: 0.75rem !important;
-    }
-</style>
+@include('moonshine-yandex-maps::fields.yandex-map.styles')

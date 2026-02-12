@@ -57,10 +57,10 @@
 <div class="yandex-map-index text-sm" id="{{ $containerId }}" data-map-id="{{ $mapId }}" style="max-width: {{ $miniMapWidth }};">
     {{-- Кастомный балун (карточка) --}}
     @if($showBalloonCard)
-        <div class="rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800/50 p-2.5 shadow-sm mb-2">
+        <div class="yandex-map-index-card rounded-lg border p-2.5 shadow-sm mb-2" style="background-color: var(--color-base); border-color: var(--color-base-stroke); color: var(--color-base-text);">
             @php $title = $balloonData['title'] ?? $balloonData['name'] ?? null; @endphp
             @if($title)
-                <div class="font-semibold text-gray-800 dark:text-gray-200 text-xs mb-1.5 truncate" title="{{ e($title) }}">{{ e($title) }}</div>
+                <div class="font-semibold text-xs mb-1.5 truncate" style="color: var(--color-base-text);" title="{{ e($title) }}">{{ e($title) }}</div>
             @endif
 
             <div class="space-y-1 text-[11px]">
@@ -72,10 +72,11 @@
                     @endphp
                     @if(!empty($value))
                         <div class="flex gap-2 items-start leading-tight">
-                            <span class="text-gray-500 dark:text-gray-400 shrink-0">{{ $label }}:</span>
+                            <span class="shrink-0" style="color: var(--color-base-text); opacity: 0.8;">{{ $label }}:</span>
                             @if($isAddress && $indexShowAddressCopy)
                                 <button type="button"
-                                        class="copy-address-btn text-left text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex-1 min-w-0 group inline-flex items-start gap-1"
+                                        class="copy-address-btn text-left transition-colors flex-1 min-w-0 group inline-flex items-start gap-1"
+                                        style="color: var(--color-base-text);"
                                         data-copy-text="{{ e($value) }}"
                                         title="Кликните для копирования">
                                     <span class="break-words line-clamp-2">{{ e($value) }}</span>
@@ -84,7 +85,7 @@
                                     </svg>
                                 </button>
                             @else
-                                <span class="text-gray-700 dark:text-gray-300 break-words line-clamp-2">{{ e($value) }}</span>
+                                <span class="break-words line-clamp-2" style="color: var(--color-base-text);">{{ e($value) }}</span>
                             @endif
                         </div>
                     @endif
@@ -92,7 +93,7 @@
             </div>
 
             @if($showCoordinates && $hasCoordinates)
-                <div class="mt-1.5 pt-1.5 border-t border-gray-100 dark:border-gray-700 text-[10px] font-mono text-gray-500 dark:text-gray-400">
+                <div class="mt-1.5 pt-1.5 border-t text-[10px] font-mono" style="border-color: var(--color-base-stroke); color: var(--color-base-text); opacity: 0.7;">
                     {{ $formattedLat }}, {{ $formattedLng }}
                 </div>
             @endif
@@ -105,7 +106,7 @@
             <div id="{{ $mapId }}"
                  style="height: {{ $miniMapHeight }}; width: 100%; min-width: {{ $miniMapWidth }};"
                  class="yandex-map-container bg-gray-100 dark:bg-gray-800">
-                <div class="yandex-map-fallback flex items-center justify-center h-full text-gray-500 text-xs">
+                <div class="yandex-map-fallback flex items-center justify-center h-full text-gray-500 dark:text-gray-400 text-xs">
                     Загрузка карты...
                 </div>
             </div>
@@ -122,7 +123,7 @@
     @elseif($showMiniMap && !$hasCoordinates)
         <div class="rounded-lg border border-gray-200 dark:border-gray-600 overflow-hidden bg-gray-50 dark:bg-gray-800/50 flex items-center justify-center"
              style="height: {{ $miniMapHeight }}; min-width: {{ $miniMapWidth }};">
-            <span class="text-[11px] text-gray-400">Координаты не указаны</span>
+            <span class="text-[11px] text-gray-400 dark:text-gray-500">Координаты не указаны</span>
         </div>
     @endif
 
@@ -192,12 +193,14 @@
 
             const bd = data.balloonData || {};
             const balloonHeader = props.balloonContentHeader || bd.title || bd.name || '';
-            let balloonBody = '';
-            if (bd.address) balloonBody += 'Адрес: ' + bd.address;
-            if (bd.phone) balloonBody += (balloonBody ? '<br>' : '') + 'Тел: ' + bd.phone;
-            if (bd.email) balloonBody += (balloonBody ? '<br>' : '') + 'Email: ' + bd.email;
-            if (bd.website) balloonBody += (balloonBody ? '<br>' : '') + 'Сайт: ' + bd.website;
-            if (bd.description) balloonBody += (balloonBody ? '<br><br>' : '') + bd.description;
+            let balloonBody = '<div class="yandex-balloon balloon-theme" style="min-width: 200px;">';
+            if (bd.address) balloonBody += '<div class="balloon-address" style="margin-bottom: 6px;">Адрес: ' + bd.address + '</div>';
+            if (bd.phone) balloonBody += '<div class="balloon-phone" style="margin-bottom: 6px;">Тел: ' + bd.phone + '</div>';
+            if (bd.email) balloonBody += '<div class="balloon-email" style="margin-bottom: 6px;">Email: ' + bd.email + '</div>';
+            if (bd.website) balloonBody += '<div class="balloon-website" style="margin-bottom: 6px;">Сайт: <a href="' + bd.website + '" class="balloon-link" target="_blank" rel="noopener">' + bd.website + '</a></div>';
+            if (bd.description) balloonBody += '<div class="balloon-body" style="margin-top: 8px; padding-top: 8px;">' + bd.description + '</div>';
+            balloonBody += '</div>';
+            if (balloonBody === '<div class="yandex-balloon balloon-theme text-sm"></div>') balloonBody = '';
 
             const placemark = new ymaps.Placemark([data.lat, data.lng], {
                 balloonContentHeader: balloonHeader,

@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use MoonShine\UI\Fields\Field;
 use MoonShine\UI\Fields\File;
+use MoonShine\YandexMaps\Services\YandexMapDataService;
+use MoonShine\YandexMaps\Services\YandexMapSaveService;
 
 /**
  * Yandex Map field for point coordinates and placemarks.
@@ -168,9 +170,9 @@ class YandexMap extends Field
         $data = [];
         $value = $this->getValue();
         $item = $value instanceof Model ? $value : ($this->getData()?->getOriginal());
-        $locationData = $this->getLocationData($value);
-        $balloonData = $this->getBalloonDataFromStorage($locationData, $item);
-        $coordinates = $this->getCoordinatesFromData($locationData);
+        $locationData = $this->dataService()->getLocationData($value, $this->getColumn());
+        $balloonData = $this->dataService()->getBalloonDataFromStorage($locationData, $item, $this->balloonContentFields);
+        $coordinates = $this->dataService()->getCoordinatesFromData($locationData);
 
         $data['lat'] = $coordinates[0] ?? null;
         $data['lng'] = $coordinates[1] ?? null;
@@ -198,9 +200,9 @@ class YandexMap extends Field
     {
         $value = $this->getValue();
         $item = $value instanceof Model ? $value : ($this->getData()?->getOriginal());
-        $locationData = $this->getLocationData($value);
-        $balloonData = $this->getBalloonDataFromStorage($locationData, $item);
-        $coordinates = $this->getCoordinatesFromData($locationData);
+        $locationData = $this->dataService()->getLocationData($value, $this->getColumn());
+        $balloonData = $this->dataService()->getBalloonDataFromStorage($locationData, $item, $this->balloonContentFields);
+        $coordinates = $this->dataService()->getCoordinatesFromData($locationData);
 
         $placemarkOpts = $locationData['placemark_options'] ?? [];
         foreach ($this->placemarkOptions as $key => $val) {
@@ -283,11 +285,21 @@ class YandexMap extends Field
     {
         $request = request();
         $column = $this->getColumn();
-        $latValue = $request->input($this->latitudeField) ?? $request->input('latitude') ?? $this->findInRequest($request->all(), $this->latitudeField);
-        $lngValue = $request->input($this->longitudeField) ?? $request->input('longitude') ?? $this->findInRequest($request->all(), $this->longitudeField);
-        $existingLocation = $this->getLocationData($item);
+        $existingLocation = $this->dataService()->getLocationData($item, $column);
 
-        if (! $latValue || ! $lngValue) {
+        $placemarkOptions = $this->resolvePlacemarkOptionsFromRequest($request, $existingLocation);
+
+        $locationData = $this->saveService()->buildLocationFromRequest(
+            $request,
+            $this->latitudeField,
+            $this->longitudeField,
+            $this->customBalloonFields,
+            $this->balloonContentFields,
+            $placemarkOptions,
+            $this->placemarkProperties
+        );
+
+        if ($locationData === null) {
             $item->{$column} = null;
             if ($item->getConnection()->getSchemaBuilder()->hasColumn($item->getTable(), 'latitude')) {
                 $item->latitude = null;
@@ -298,14 +310,8 @@ class YandexMap extends Field
             return $item;
         }
 
-        $lat = (float) $latValue;
-        $lng = (float) $lngValue;
-        $locationData = [
-            'lat' => $lat,
-            'lng' => $lng,
-            'coordinates' => [$lat, $lng],
-        ];
-
+        $lat = $locationData['lat'];
+        $lng = $locationData['lng'];
         if ($item->getConnection()->getSchemaBuilder()->hasColumn($item->getTable(), 'latitude')) {
             $item->latitude = $lat;
         }
@@ -313,27 +319,13 @@ class YandexMap extends Field
             $item->longitude = $lng;
         }
 
-        $balloonData = [];
-        foreach ($this->customBalloonFields as $field) {
-            if ($field instanceof Field) {
-                $val = $request->input('balloon_' . $field->getColumn());
-                if ($val !== null) {
-                    $balloonData[$field->getColumn()] = $val;
-                }
-            }
-        }
-        foreach ($this->balloonContentFields as $key => $field) {
-            if ($field instanceof Field) {
-                $val = $request->input($field->getColumn());
-                if ($val !== null) {
-                    $balloonData[$key] = $val;
-                }
-            }
-        }
-        if (! empty($balloonData)) {
-            $locationData['balloon_data'] = $balloonData;
-        }
+        $item->{$column} = $locationData;
 
+        return $item;
+    }
+
+    private function resolvePlacemarkOptionsFromRequest($request, ?array $existingLocation): array
+    {
         $placemarkOptions = [];
         $allRequest = $request->all();
         foreach ($this->placemarkOptions as $key => $option) {
@@ -351,13 +343,13 @@ class YandexMap extends Field
                         }
                     }
                     if (empty($value)) {
-                        $value = $request->input($inputName) ?? $this->findInRequest($allRequest, $inputName);
+                        $value = $request->input($inputName) ?? $this->dataService()->findInRequest($allRequest, $inputName);
                         if (empty($value) && isset($existingLocation['placemark_options'][$key])) {
                             $value = $existingLocation['placemark_options'][$key];
                         }
                     }
                 } else {
-                    $value = $request->input($inputName) ?? $this->findInRequest($allRequest, $inputName);
+                    $value = $request->input($inputName) ?? $this->dataService()->findInRequest($allRequest, $inputName);
                 }
                 if ($value !== null) {
                     $placemarkOptions[$key] = is_array($value) ? ($value[0] ?? $value['0'] ?? reset($value)) : $value;
@@ -366,26 +358,18 @@ class YandexMap extends Field
                 $placemarkOptions[$key] = $option;
             }
         }
-        if (! empty($placemarkOptions)) {
-            $locationData['placemark_options'] = $placemarkOptions;
-        }
 
-        $placemarkProperties = [];
-        foreach ($this->placemarkProperties as $key => $property) {
-            if ($property instanceof Field) {
-                $val = $request->input('property_' . $property->getColumn());
-                if ($val !== null) {
-                    $placemarkProperties[$key] = $val;
-                }
-            }
-        }
-        if (! empty($placemarkProperties)) {
-            $locationData['placemark_properties'] = $placemarkProperties;
-        }
+        return $placemarkOptions;
+    }
 
-        $item->{$column} = $locationData;
+    protected function dataService(): YandexMapDataService
+    {
+        return app(YandexMapDataService::class);
+    }
 
-        return $item;
+    protected function saveService(): YandexMapSaveService
+    {
+        return app(YandexMapSaveService::class);
     }
 
     protected function resolvePreview(): Renderable|string
@@ -408,7 +392,7 @@ class YandexMap extends Field
                 'coordinates' => $this->coordinates,
                 'zoom' => $this->zoom,
                 'apiKey' => $this->getApiKey(),
-                'placemarkOptions' => $this->resolvePlacemarkOptionsForMap($previewData['placemarkOptions']),
+                'placemarkOptions' => $this->dataService()->resolvePlacemarkOptionsForMap($previewData['placemarkOptions']),
                 'placemarkProperties' => $previewData['placemarkProperties'],
                 'indexDisplayFields' => $this->indexDisplayFields,
                 'indexShowAddressCopy' => $this->indexShowAddressCopy,
@@ -417,7 +401,7 @@ class YandexMap extends Field
         }
 
         if (! $previewData['hasCoordinates']) {
-            if (! empty($this->indexDisplayFields) && $this->hasAnyDisplayData($previewData['balloonData'])) {
+            if (! empty($this->indexDisplayFields) && $this->dataService()->hasAnyDisplayData($previewData['balloonData'], $this->indexDisplayFields)) {
                 return view($this->indexView, [
                     'lat' => null,
                     'lng' => null,
@@ -465,7 +449,7 @@ class YandexMap extends Field
             'balloonContentFields' => $this->balloonContentFields,
             'customBalloonFields' => $this->customBalloonFields,
             'placemarkProperties' => $previewData['placemarkProperties'],
-            'placemarkOptions' => $this->resolvePlacemarkOptionsForMap($previewData['placemarkOptions']),
+            'placemarkOptions' => $this->dataService()->resolvePlacemarkOptionsForMap($previewData['placemarkOptions']),
             'preparedFields' => $this->getPreparedFields(),
         ];
     }
@@ -473,121 +457,6 @@ class YandexMap extends Field
     protected function getApiKey(): string
     {
         return config('moonshine_yandex_maps.api_key', config('services.yandex.maps_api_key', ''));
-    }
-
-    private function getLocationData(mixed $value): ?array
-    {
-        if (! $value) {
-            return null;
-        }
-        if ($value instanceof Model) {
-            $data = $value->{$this->getColumn()};
-            $data = is_string($data) ? json_decode($data, true) : $data;
-            if ((! $data || ! isset($data['lat'])) && isset($value->latitude, $value->longitude)) {
-                $data = $data ?? [];
-                $data['lat'] = (float) $value->latitude;
-                $data['lng'] = (float) $value->longitude;
-                $data['coordinates'] = [(float) $value->latitude, (float) $value->longitude];
-            }
-            return $data ?: null;
-        }
-        if (is_array($value)) {
-            if (isset($value['location'])) {
-                $data = $value['location'];
-                return is_string($data) ? json_decode($data, true) : (is_array($data) ? $data : null);
-            }
-            return $value;
-        }
-        if (is_string($value)) {
-            return json_decode($value, true);
-        }
-        return null;
-    }
-
-    private function getCoordinatesFromData(?array $data): ?array
-    {
-        if (! $data) {
-            return null;
-        }
-        if (isset($data['lat'], $data['lng'])) {
-            return [(float) $data['lat'], (float) $data['lng']];
-        }
-        if (isset($data['coordinates']) && is_array($data['coordinates']) && count($data['coordinates']) >= 2) {
-            return [(float) $data['coordinates'][0], (float) $data['coordinates'][1]];
-        }
-        return null;
-    }
-
-    private function getBalloonDataFromStorage(?array $data, ?Model $item = null): array
-    {
-        $balloonData = [];
-        if ($data) {
-            if (isset($data['balloon_data']) && is_array($data['balloon_data'])) {
-                $balloonData = array_merge($balloonData, $data['balloon_data']);
-            }
-            foreach ($data as $key => $value) {
-                if (! in_array($key, ['lat', 'lng', 'coordinates', 'balloon_data', 'placemark_options', 'placemark_properties'], true)) {
-                    $balloonData[$key] = $value;
-                }
-            }
-        }
-        if ($item instanceof Model) {
-            foreach ($this->balloonContentFields as $key => $ref) {
-                if (is_string($ref) && str_starts_with($ref, 'model.')) {
-                    $field = substr($ref, 6);
-                    if (! isset($balloonData[$key]) || $balloonData[$key] === '' || $balloonData[$key] === null) {
-                        $balloonData[$key] = $item->{$field} ?? null;
-                    }
-                }
-            }
-        }
-        return $balloonData;
-    }
-
-    private function hasAnyDisplayData(array $balloonData): bool
-    {
-        foreach ($this->indexDisplayFields as $key) {
-            $val = $balloonData[$key] ?? null;
-            if (! empty($val)) {
-                return true;
-            }
-        }
-        return ! empty($balloonData['title']) || ! empty($balloonData['name']) || ! empty($balloonData['address']);
-    }
-
-    private function resolvePlacemarkOptionsForMap(array $options): array
-    {
-        $href = $options['iconImageHref'] ?? null;
-        if (! empty($href)) {
-            $href = is_array($href) ? ($href[0] ?? $href['0'] ?? reset($href)) : $href;
-        }
-        if (! empty($href)) {
-            if (! str_starts_with($href, 'http') && ! str_starts_with($href, '//') && ! str_starts_with($href, '/')) {
-                $href = \Illuminate\Support\Facades\Storage::url(ltrim($href, '/'));
-            }
-            $options['iconImageHref'] = $href;
-            $options['iconLayout'] = $options['iconLayout'] ?? 'default#image';
-            $options['iconImageSize'] = $options['iconImageSize'] ?? [40, 40];
-            $options['iconImageOffset'] = $options['iconImageOffset'] ?? [-20, -40];
-            unset($options['preset'], $options['iconColor']);
-        }
-        return $options;
-    }
-
-    private function findInRequest(array $data, string $key): mixed
-    {
-        if (array_key_exists($key, $data)) {
-            return $data[$key];
-        }
-        foreach ($data as $value) {
-            if (is_array($value)) {
-                $found = $this->findInRequest($value, $key);
-                if ($found !== null) {
-                    return $found;
-                }
-            }
-        }
-        return null;
     }
 
     private function getFileFromPreparedField(File $option, string $inputName, string $fieldName): ?UploadedFile

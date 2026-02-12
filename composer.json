@@ -1,5 +1,6 @@
 {
     "name": "goodappr/moonshine-yandex-maps",
+    "version": "1.0.1",
     "description": "Yandex Maps and Polygons fields for MoonShine 4.x - point markers and drawable polygons",
     "keywords": ["moonshine", "laravel", "yandex", "maps", "polygons", "admin"],
     "type": "library",

@@ -7,6 +7,7 @@ namespace MoonShine\YandexMaps\Fields;
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Database\Eloquent\Model;
 use MoonShine\UI\Fields\Field;
+use MoonShine\YandexMaps\Services\YandexMapPolygonDataService;
 
 /**
  * Yandex Map field for drawable polygons (delivery zones, districts, etc).
@@ -166,7 +167,9 @@ class YandexMapPolygon extends Field
         $request = request();
         $column = $this->getColumn();
         $all = $request->all();
-        $rawValue = $request->input($column) ?? $this->findInRequest($all, $column) ?? $this->reassembleChunks($all);
+        $rawValue = $request->input($column)
+            ?? $this->polygonDataService()->findInRequest($all, $column)
+            ?? $this->polygonDataService()->reassembleChunks($all);
 
         if ($rawValue === null || $rawValue === '' || $rawValue === 'null') {
             $item->{$column} = null;
@@ -191,14 +194,12 @@ class YandexMapPolygon extends Field
     protected function resolvePreview(): Renderable|string
     {
         $value = $this->getValue();
-        $polygons = $this->getPolygonsFromValue($value);
+        $polygons = $this->polygonDataService()->getPolygonsFromValue($value, $this->getColumn());
         $address = '';
         $itemId = null;
 
-        if (is_array($value)) {
-            if (isset($value[$this->getColumn()])) {
-                $polygons = $this->getPolygonsFromValue($value[$this->getColumn()]);
-            }
+        if (is_array($value) && isset($value[$this->getColumn()])) {
+            $polygons = $this->polygonDataService()->getPolygonsFromValue($value[$this->getColumn()], $this->getColumn());
             $address = $value['address'] ?? '';
             $itemId = $value['id'] ?? null;
         } elseif ($value instanceof Model) {
@@ -243,7 +244,7 @@ class YandexMapPolygon extends Field
     protected function viewData(): array
     {
         $value = $this->getValue();
-        $polygons = $this->getPolygonsFromValue($value);
+        $polygons = $this->polygonDataService()->getPolygonsFromValue($value, $this->getColumn());
 
         return [
             ...parent::viewData(),
@@ -274,65 +275,8 @@ class YandexMapPolygon extends Field
         return config('moonshine_yandex_maps.api_key', config('services.yandex.maps_api_key', ''));
     }
 
-    private function getPolygonsFromValue(mixed $value): array
+    protected function polygonDataService(): YandexMapPolygonDataService
     {
-        if (! $value) {
-            return [];
-        }
-
-        if ($value instanceof Model) {
-            $polygons = $value->{$this->getColumn()} ?? null;
-        } elseif (is_array($value) || is_string($value)) {
-            $polygons = $value;
-        } else {
-            return [];
-        }
-
-        if (! $polygons) {
-            return [];
-        }
-
-        if (is_string($polygons)) {
-            $polygons = json_decode($polygons, true);
-        }
-
-        if (isset($polygons['coordinates'])) {
-            return [$polygons];
-        }
-
-        return is_array($polygons) ? $polygons : [];
-    }
-
-    private function reassembleChunks(array $data): ?string
-    {
-        $chunks = [];
-        foreach ($data as $key => $value) {
-            if (preg_match('/^coordinates_chunk_(\d+)$/', (string) $key, $m) && is_string($value)) {
-                $chunks[(int) $m[1]] = $value;
-            }
-        }
-        if ($chunks === []) {
-            return null;
-        }
-        ksort($chunks);
-
-        return implode('', $chunks);
-    }
-
-    private function findInRequest(array $data, string $key): mixed
-    {
-        if (array_key_exists($key, $data)) {
-            return $data[$key];
-        }
-        foreach ($data as $value) {
-            if (is_array($value)) {
-                $found = $this->findInRequest($value, $key);
-                if ($found !== null) {
-                    return $found;
-                }
-            }
-        }
-
-        return null;
+        return app(YandexMapPolygonDataService::class);
     }
 }
